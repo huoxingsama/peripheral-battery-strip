@@ -66,12 +66,17 @@ function Deploy-Files([string] $Stage, [string] $Backup) {
     try {
         foreach ($name in $installedFiles) {
             $target = Join-Path $installPath $name
+            $incoming = Join-Path $Stage $name
             $oldCopy = Join-Path $Backup $name
             Assert-PlainPath $target
             if ([IO.Directory]::Exists($target)) { throw "同名目录阻止安装。$target" }
-            if ([IO.File]::Exists($target)) { [IO.File]::Copy($target, $oldCopy) }
+            if ([IO.File]::Exists($target)) {
+                if ((Get-FileHash -LiteralPath $target -Algorithm SHA256).Hash -eq
+                    (Get-FileHash -LiteralPath $incoming -Algorithm SHA256).Hash) { continue }
+                [IO.File]::Copy($target, $oldCopy)
+            }
             $deployed += $name
-            [IO.File]::Copy((Join-Path $Stage $name), $target, $true)
+            [IO.File]::Copy($incoming, $target, $true)
         }
     } catch {
         $deployError = $_
