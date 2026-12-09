@@ -3,8 +3,7 @@ param(
     [string] $StripExecutable,
     [switch] $StartWithWindows,
     [switch] $StageOnly,
-    [string] $InstallDirectory,
-    [switch] $ManualPromotion
+    [string] $InstallDirectory
 )
 
 $ErrorActionPreference = 'Stop'
@@ -55,7 +54,7 @@ function Get-CurrentStrip {
 function Stop-InstalledStrip {
     $running = @(Get-CurrentStrip | Where-Object Path -IEQ $installedStrip)
     if (!$running) { return }
-    Start-Process -FilePath $installedStrip -ArgumentList '--quit' -Wait
+    Start-Process -FilePath $installedStrip -ArgumentList '--quit' -WindowStyle Hidden -Wait
     foreach ($process in $running) {
         if (!$process.WaitForExit(10000)) { throw '外设电量栏仍在运行。请从托盘菜单退出后重试。' }
     }
@@ -121,11 +120,7 @@ try {
     $stripSource = (Resolve-Path -LiteralPath $StripExecutable).ProviderPath
     $installedStrip = Join-Path $installPath 'BatteryHubStrip.exe'
     $uninstaller = Join-Path $PSScriptRoot 'uninstall.ps1'
-    $promoter = Join-Path $PSScriptRoot 'promote-slots.ps1'
-    $positioner = Join-Path $PSScriptRoot 'position-slots.ps1'
     if (!(Test-Path -LiteralPath $uninstaller -PathType Leaf)) { throw '安装包缺少 uninstall.ps1。' }
-    if (!$StageOnly -and !(Test-Path -LiteralPath $promoter -PathType Leaf)) { throw '安装包缺少 promote-slots.ps1。' }
-    if (!$StageOnly -and !(Test-Path -LiteralPath $positioner -PathType Leaf)) { throw '安装包缺少 position-slots.ps1。' }
 
     $scratch = Join-Path ([IO.Path]::GetTempPath()) ('PeripheralBatteryStrip-' + [Guid]::NewGuid().ToString('N'))
     $stage = Join-Path $scratch 'stage'
@@ -175,36 +170,7 @@ try {
         exit 0
     }
 
-    $prepareArgument = if ($ManualPromotion) { '--prepare-manual' } else { '--prepare' }
-    $prepareProcess = Start-Process -FilePath $installedStrip -ArgumentList $prepareArgument -PassThru
-    try {
-        if ($prepareProcess.WaitForExit(500)) { throw '启动托盘位置准备程序失败。' }
-        if ($ManualPromotion) {
-            Start-Process 'ms-settings:taskbar'
-            Write-Host '在 Windows 设置中展开「其他系统托盘图标」，打开「外设电量槽位 1」到「外设电量槽位 10」。'
-            Write-Host '将任务栏上临时出现的 1 到 10 号图标拖成一组，并放在折叠箭头后面。'
-            [void] (Read-Host '开启后按回车继续')
-        }
-        & $promoter -ExecutablePath $installedStrip -VerifyOnly:$ManualPromotion | Out-Null
-        Write-Host '正在核对电量栏的位置…'
-        $position = & $positioner -ProcessId $prepareProcess.Id -VerifyOnly
-        if ($position.Status -ne 'Positioned') {
-            Write-Warning $position.Message
-            Write-Host '可稍后运行「.\安装.cmd -ManualPromotion」重新排好位置。'
-        } else {
-            Write-Host $position.Message
-        }
-    } catch {
-        Write-Host '托盘位置尚未设好。可在终端运行「.\安装.cmd -ManualPromotion」按提示手动设置。'
-        throw
-    } finally {
-        if (!$prepareProcess.HasExited) {
-            Start-Process -FilePath $installedStrip -ArgumentList '--quit' -Wait
-            if (!$prepareProcess.WaitForExit(10000)) { throw '托盘位置准备程序未退出，请退出后重试。' }
-        }
-    }
-
-    $application = Start-Process -FilePath $installedStrip -PassThru
+    $application = Start-Process -FilePath $installedStrip -WindowStyle Hidden -PassThru
     if ($application.WaitForExit(1000)) { throw '电量栏未能启动。' }
     if ($StartWithWindows) {
         if (!(Test-Path -LiteralPath $runKey)) { [void] (New-Item -Path $runKey) }
@@ -216,7 +182,7 @@ try {
     $installationError = $_.Exception.Message
     if ($restartOnFailure -and !$preserveBackup -and (Test-Path -LiteralPath $installedStrip -PathType Leaf) -and
         !@(Get-CurrentStrip | Where-Object Path -IEQ $installedStrip)) {
-        Start-Process -FilePath $installedStrip -ErrorAction SilentlyContinue
+        Start-Process -FilePath $installedStrip -WindowStyle Hidden -ErrorAction SilentlyContinue
     }
     Write-Host ('安装失败。' + $installationError) -ForegroundColor Red
     exit 1
